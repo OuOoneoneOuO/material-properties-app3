@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Material Properties Finder</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f4f4f9;
+        }
+
+        .search-container {
+            text-align: center;
+            z-index: 10;
+        }
+
+        input {
+            padding: 15px 20px;
+            font-size: 18px;
+            width: 350px;
+            border: 2px solid #ccc;
+            border-radius: 25px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        input:focus {
+            border-color: #007bff;
+        }
+
+        /* Modal Base Styles */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            width: 420px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            text-align: left;
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        h2 { margin-top: 0; color: #333; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+        .prop-row { display: flex; justify-content: space-between; margin: 15px 0; border-bottom: 1px solid #eee; padding-bottom: 5px;}
+        .prop-label { font-weight: bold; color: #555; }
+        .prop-value { color: #007bff; font-weight: bold;}
+        
+        .hint { margin-top: 20px; font-size: 12px; color: #888; text-align: center; }
+        
+        canvas {
+            border: 1px solid #ccc;
+            background: #fafafa;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="search-container">
+        <h1>Material Database</h1>
+        <p style="color: #555;">Try: Steel, Aluminum, Titanium, Copper, Brass, Cast Iron, Inconel, or Magnesium</p>
+        <input type="text" id="materialInput" placeholder="Enter material name..." autocomplete="off">
+    </div>
+
+    <div class="modal-overlay" id="modalProps">
+        <div class="modal-content">
+            <h2 id="mName">Material Name</h2>
+            <div class="prop-row"><span class="prop-label">Fracture Toughness:</span> <span class="prop-value" id="mToughness">--</span></div>
+            <div class="prop-row"><span class="prop-label">Tensile Strength:</span> <span class="prop-value" id="mTensile">--</span></div>
+            <div class="prop-row"><span class="prop-label">Young's Modulus:</span> <span class="prop-value" id="mYoungs">--</span></div>
+            <div class="prop-row"><span class="prop-label">Poisson's Ratio:</span> <span class="prop-value" id="mPoisson">--</span></div>
+            <div class="hint">Press <b>Enter</b> to view the stress-strain curve.</div>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalCurve">
+        <div class="modal-content">
+            <h2>Stress-Strain Curve</h2>
+            <p style="margin:0 0 10px 0; font-size: 14px; color:#666;" id="curveMaterialName"></p>
+            <canvas id="stressStrainCanvas" width="400" height="260"></canvas>
+            <div class="hint">Press <b>Enter</b> to close and search again.</div>
+        </div>
+    </div>
+
+    <script>
+        // 1. Expanded Mock Database
+        const materials = {
+            "steel": { name: "Structural Steel (A36)", toughness: "50 MPa√m", tensile: "400 - 550 MPa", youngs: "200 GPa", poisson: "0.26 - 0.30", yieldStain: 0.2, ultimateStrain: 0.8 },
+            "aluminum": { name: "Aluminum Alloy (6061)", toughness: "29 MPa√m", tensile: "310 MPa", youngs: "69 GPa", poisson: "0.33", yieldStain: 0.4, ultimateStrain: 0.6 },
+            "titanium": { name: "Titanium (Ti-6Al-4V)", toughness: "75 MPa√m", tensile: "900 MPa", youngs: "114 GPa", poisson: "0.34", yieldStain: 0.6, ultimateStrain: 0.9 },
+            "copper": { name: "Pure Copper", toughness: "40 MPa√m", tensile: "210 - 220 MPa", youngs: "117 GPa", poisson: "0.34", yieldStain: 0.1, ultimateStrain: 0.9 },
+            "brass": { name: "Cartridge Brass (C26000)", toughness: "40 MPa√m", tensile: "300 - 500 MPa", youngs: "110 GPa", poisson: "0.34", yieldStain: 0.2, ultimateStrain: 0.7 },
+            "cast iron": { name: "Gray Cast Iron", toughness: "15 MPa√m", tensile: "200 MPa", youngs: "100 GPa", poisson: "0.26", yieldStain: 0.05, ultimateStrain: 0.1 }, // Brittle
+            "inconel": { name: "Inconel 718", toughness: "100 MPa√m", tensile: "1370 MPa", youngs: "200 GPa", poisson: "0.29", yieldStain: 0.7, ultimateStrain: 0.9 },
+            "magnesium": { name: "Magnesium Alloy (AZ31B)", toughness: "18 MPa√m", tensile: "260 MPa", youngs: "45 GPa", poisson: "0.35", yieldStain: 0.3, ultimateStrain: 0.4 }
+        };
+
+        // 2. State Management Variables
+        const inputField = document.getElementById('materialInput');
+        const modalProps = document.getElementById('modalProps');
+        const modalCurve = document.getElementById('modalCurve');
+        
+        let appState = 0; // 0: Search, 1: Viewing Props, 2: Viewing Curve
+        let currentMaterial = null;
+
+        // 3. Event Listener for 'Enter' key
+        document.addEventListener('keydown', function(event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+
+                if (appState === 0) {
+                    const query = inputField.value.trim().toLowerCase();
+                    if (materials[query]) {
+                        currentMaterial = materials[query];
+                        
+                        document.getElementById('mName').innerText = currentMaterial.name;
+                        document.getElementById('mToughness').innerText = currentMaterial.toughness;
+                        document.getElementById('mTensile').innerText = currentMaterial.tensile;
+                        document.getElementById('mYoungs').innerText = currentMaterial.youngs;
+                        document.getElementById('mPoisson').innerText = currentMaterial.poisson;
+                        
+                        modalProps.style.display = 'flex';
+                        inputField.blur();
+                        appState = 1;
+                    } else if (query !== "") {
+                        alert("Material not found in mock database. Check the spelling or try the suggested metals.");
+                    }
+                } 
+                else if (appState === 1) {
+                    modalProps.style.display = 'none';
+                    document.getElementById('curveMaterialName').innerText = currentMaterial.name;
+                    drawCurve(currentMaterial);
+                    modalCurve.style.display = 'flex';
+                    appState = 2;
+                } 
+                else if (appState === 2) {
+                    modalCurve.style.display = 'none';
+                    inputField.value = '';
+                    inputField.focus();
+                    appState = 0;
+                    currentMaterial = null;
+                }
+            }
+        });
+
+        // 4. Function to draw Stress-Strain Curve with Units
+        function drawCurve(material) {
+            const canvas = document.getElementById('stressStrainCanvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Axes
+            ctx.beginPath();
+            ctx.moveTo(35, 20);
+            ctx.lineTo(35, 220); // Y-axis (Stress)
+            ctx.lineTo(380, 220); // X-axis (Strain)
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Labels with UNITS added
+            ctx.font = '13px sans-serif';
+            ctx.fillStyle = '#333';
+            ctx.fillText('Stress (σ) [MPa]', 40, 20);
+            ctx.fillText('Strain (ε) [mm/mm]', 260, 245);
+
+            // Origin Label
+            ctx.font = '10px sans-serif';
+            ctx.fillText('0', 22, 230);
+
+            // Curve drawing logic based on material properties
+            ctx.beginPath();
+            ctx.moveTo(35, 220); // Origin
+            
+            // Elastic region (linear)
+            const yieldX = 35 + (100 * material.yieldStain);
+            const yieldY = 220 - (150 * material.yieldStain * 1.5);
+            ctx.lineTo(yieldX, yieldY); 
+
+            let fractureX, fractureY;
+
+            // Handle brittle vs ductile visually
+            if (material.ultimateStrain <= 0.15) {
+                // Brittle (like Cast Iron) breaks almost immediately after yield
+                fractureX = yieldX + 10;
+                fractureY = yieldY - 10;
+                ctx.lineTo(fractureX, fractureY);
+            } else {
+                // Ductile (Plastic region, strain hardening, necking)
+                const ultX = yieldX + (200 * material.ultimateStrain);
+                const ultY = yieldY - 50; // Peak
+                fractureX = ultX + 30;
+                fractureY = ultY + 30;
+
+                ctx.quadraticCurveTo(yieldX + 50, ultY - 10, ultX, ultY); // Strain hardening
+                ctx.quadraticCurveTo(ultX + 15, ultY, fractureX, fractureY); // Necking
+            }
+
+            ctx.strokeStyle = '#007bff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Fracture point 'X'
+            ctx.beginPath();
+            ctx.moveTo(fractureX - 5, fractureY - 5);
+            ctx.lineTo(fractureX + 5, fractureY + 5);
+            ctx.moveTo(fractureX + 5, fractureY - 5);
+            ctx.lineTo(fractureX - 5, fractureY + 5);
+            ctx.strokeStyle = 'red';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+    </script>
+</body>
+</html>
